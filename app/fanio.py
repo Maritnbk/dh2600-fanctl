@@ -5,7 +5,9 @@
   写 → "set N"   设置系统风扇 PWM (1-255)
        "cpu N"   设置 CPU 风扇 PWM (1-255)
 
-注意：节点权限 0222。写不需要 root，读需要 root（CAP_DAC_OVERRIDE）。
+注意：节点权限 0222。写不需要 root，读需要 CAP_DAC_OVERRIDE。
+但 Docker 在 setuid 到非零 UID 时会清空有效能力集（实测 CapEff=0），
+所以容器内仍需 uid 0，只把能力集压到 DAC_OVERRIDE 一个（见 README）。
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ class FanIO:
     def read(self) -> dict:
         """返回 {'cpu': int|None, 'sys': int|None}。失败抛 FanIOError。"""
         try:
-            with open(self.path, "r") as f:
+            with open(self.path) as f:
                 text = f.read()
         except OSError as exc:
             raise FanIOError(f"read {self.path}: {exc}") from exc
