@@ -1,10 +1,13 @@
-name: Build and publish container image
+name: CI
 
 on:
   push:
     branches: [main]
     # 版本标签统一为不带 v 前缀的形式（1.0 / 1.2.3）；
     # 同时兼容 v1.0 这类旧写法，计算时会自动去掉 v。
+    #
+    # 这一行不能少：曾经在重构 CI 时被误删，结果推 tag 只跑了 test job、
+    # 镜像根本没发布 —— 而 tag 推送本身是成功的，从外面完全看不出来。
     tags: ['[0-9]*', 'v*']
   pull_request:
     branches: [main]
@@ -12,15 +15,51 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dev deps
+        # 装的是 requirements.txt 里钉死的运行时版本，保证本地与 CI 一致；
+        # --require-hashes 顺带校验依赖没被替换。
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.txt
+          pip install pytest httpx ruff
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Test
+        run: python -m pytest -q
+
+      # 前端逻辑测试。不依赖浏览器：把 index.html 里的 <script> 抽出来在
+      # 最小 DOM 桩上执行，只需要 node（ubuntu-latest 自带）。
+      # 这段逻辑是「保存曲线」的唯一校验层，坏了不会让后端测试变红。
+      - name: Frontend test
+        run: node tests/fe/ui_test.mjs
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,29 +80,43 @@ jobs:
 
       # 自己算标签，避免 metadata-action 的 semver 规则在两段式版本（1.0）上报错。
       # 注意：GHCR 要求仓库名全小写，而 GitHub 用户名可能含大写（如 Maritnbk）。
+      #
+      # 安全约束：ref_type / ref_name 一律通过 env 传入，绝不用 ${{ }} 直接写进
+      # run: 脚本 —— 分支名和标签名允许包含 $(...)、反引号，直接内插就是标准的
+      # Actions 表达式注入面（Bash 会把它们当命令执行）。
       - name: Compute image tags
         id: tags
+        env:
+          IMAGE_NAME: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA_SHORT: ${{ github.sha }}
         run: |
           set -euo pipefail
           IMG="${REGISTRY}/$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          SHA="${SHA_SHORT:0:7}"
           TAGS=""
-          REF_TYPE="${{ github.ref_type }}"
-          REF_NAME="${{ github.ref_name }}"
-
+          # REF_NAME 来自 git ref，这里用 case 做严格白名单校验，
+          # 任何不合法的字符直接让构建失败，而不是带着脏值继续往下走。
           if [ "$REF_TYPE" = "tag" ]; then
-            # 统一去掉 v 前缀：v1.0 -> 1.0
             V="${REF_NAME#v}"
-            TAGS="${IMG}:${V}"
-            # 三段式才补次版本/主版本别名
-            if echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            if ! printf '%s' "$V" | grep -qE '^[0-9][0-9A-Za-z._-]*$'; then
+              echo "::error::非法的标签名：$V"
+              exit 1
+            fi
+            TAGS="${IMG}:${V},${IMG}:sha-${SHA}"
+            if printf '%s' "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
               MAJOR="${V%%.*}"
-              MINOR="$(echo "$V" | cut -d. -f1-2)"
+              MINOR="$(printf '%s' "$V" | cut -d. -f1-2)"
               TAGS="${TAGS},${IMG}:${MINOR},${IMG}:${MAJOR}"
             fi
             TAGS="${TAGS},${IMG}:latest"
           elif [ "$REF_TYPE" = "branch" ]; then
-            TAGS="${IMG}:$REF_NAME"
-            [ "$REF_NAME" = "main" ] && TAGS="${TAGS},${IMG}:latest"
+            SAFE_BRANCH="$(printf '%s' "$REF_NAME" | tr '/ ' '--' | tr -cd '0-9A-Za-z._-')"
+            TAGS="${IMG}:${SAFE_BRANCH},${IMG}:sha-${SHA}"
+            if [ "$REF_NAME" = "main" ]; then
+              TAGS="${TAGS},${IMG}:latest"
+            fi
           fi
 
           if [ -z "$TAGS" ]; then
@@ -71,17 +124,19 @@ jobs:
             exit 1
           fi
 
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+          printf 'tags=%s\n' "$TAGS" >> "$GITHUB_OUTPUT"
           echo "计算出的标签："
-          echo "$TAGS" | tr ',' '\n' | sed 's/^/  /'
+          printf '%s' "$TAGS" | tr ',' '\n' | sed 's/^/  /'
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           # DH2600 是 x86_64，只构建 amd64
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
+          # 按 digest 固定：下游可以用 ghcr.io/...@sha256:... 拉取，不受 latest 漂移影响
           tags: ${{ steps.tags.outputs.tags }}
           labels: |
             org.opencontainers.image.title=DH2600 Fan Control
@@ -95,3 +150,50 @@ jobs:
           build-args: |
             PIP_INDEX_URL=https://pypi.org/simple
             PIP_TRUSTED_HOST=pypi.org
+
+      - name: Write image digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "### 镜像 digest" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  scan:
+    # 只扫推送到仓库的镜像（PR 不 push，没有可扫的 digest）
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Resolve image ref
+        id: ref
+        env:
+          IMAGE_NAME: ${{ github.repository }}
+        # GHCR 的仓库名必须全小写，而 GitHub 用户名可能含大写（如 Maritnbk）。
+        # build job 里已经小写化了，这里必须用同样的规则，否则扫的是另一个
+        # 不存在的仓库名，Trivy 会 401/404 而不是报漏洞。
+        run: |
+          set -euo pipefail
+          LOW="$(printf '%s' "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')"
+          printf 'image=%s\n' "${REGISTRY}/${LOW}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          # 用 build 步骤产出的 digest 而非 latest，避免扫到别的层的旧副本
+          image-ref: ${{ steps.ref.outputs.image }}@${{ needs.build.outputs.digest }}
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy.sarif

@@ -7,22 +7,49 @@ services:
     container_name: dh2600-fanctl
     restart: unless-stopped
     network_mode: bridge
-    # 不需要 privileged / SYS_RAWIO / devices
+
+    # 能力集只留一个。实测结论：
+    #   - 非 root 不行：Docker 在 setuid 到非零 UID 时会清空有效能力集
+    #     （CapEff=0），也不支持 ambient caps，读 0222 的 /it86/fan 必然 EACCES；
+    #   - root + cap_drop ALL + 仅 DAC_OVERRIDE 可以正常读写两路风扇。
+    # 比默认的全能力集小得多，也比 privileged 安全得多。
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+
     ports:
       - "2600:2600"
     volumes:
       # 风扇接口：写是 0222（谁都能写），读需要 root
       - /proc/it86:/it86:rw
-      # 温度源。/sys/class/hwmon 里全是相对符号链接，只挂它容器内解析不了，
-      # 必须同时挂 /sys/devices 才能让链接指到真实文件。
-      - /sys/class/hwmon:/host/hwmon:ro
-      - /sys/devices:/host/devices:ro
+      # 温度源。挂整个 /sys 而不是分成 /sys/class/hwmon + /sys/devices：
+      # hwmon 下全是相对符号链接，分开挂会让容器内解析失败、退化到
+      # 在 devices 树里深搜（每 tick 走几千个目录）。整体挂载后链接可解析，
+      # 采集是纯 glob + 读文件。代码对两种挂法都兼容（temps.hwmon_roots）。
+      - /sys:/host/sys:ro
       # UGOS 曲线参数（只读参考）
       - /etc/default:/host/default:ro
+      # 配置持久化：曲线、模式、手动 PWM 落在 settings.json。
+      # 用 named volume 而不是 bind mount，避免宿主机路径权限问题。
+      - fanctl-data:/data
     environment:
-      # 写入间隔（秒）。必须小于 hwmonitor 的抢回周期：
-      # CPU 风扇约 27 秒、系统风扇约 3 分钟，取 2 秒留足余量。
+      # 事件时间戳按本地时区展示
+      - TZ=${TZ:-Asia/Shanghai}
+      # hwmon 根目录：配合上面的 /sys 整体挂载
+      - HWMON_ROOT=/host/sys/class/hwmon
+      # 写入间隔（秒），合法范围 1–10，超出会被钳制并记 WARN。
+      # 必须小于 hwmonitor 的抢回周期：CPU 风扇实测约 20 秒、
+      # 系统风扇约 3 分钟，取 2 秒留足余量。
+      #
+      # 注意：这里只是「首次启动时的初值」。一旦从 UI 改过间隔并落盘，
+      # 重启会恢复用户的值，不会被本行覆盖回去。
       - INTERVAL=2
+      # 配置落盘目录。设为空串则退化为纯内存（重启丢配置），
+      # UI 会显示「仅内存（重启丢失）」。
+      - DATA_DIR=/data
       # 留空则不鉴权（仅限纯内网）。建议设置一个随机串。
       - TOKEN=${FANCTL_TOKEN:-}
     healthcheck:
@@ -36,3 +63,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  fanctl-data:

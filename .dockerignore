@@ -1,0 +1,18 @@
+# 构建上下文裁剪：没有这个文件，.git 与本地 venv/缓存会被一起塞进镜像层。
+# （Dockerfile 里只 COPY requirements.txt + app/，但上下文传输仍是浪费。）
+.git
+.github
+.gitignore
+.env
+.env.example
+*.md
+tests/
+pyproject.toml
+requirements.in
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+.venv
+venv
+.DS_Store
