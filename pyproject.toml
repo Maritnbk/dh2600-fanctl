@@ -1,0 +1,38 @@
+[tool.ruff]
+# 与运行时保持一致：容器是 python:3.12-slim
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+exclude = ["app/static"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear（可变默认值、循环内闭包等）
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+    "RUF",    # ruff 自有规则
+]
+ignore = [
+    "E501",    # 行宽由 formatter 负责，不强求手写折行
+    "B008",    # FastAPI 的 Depends() 出现在默认参数里是标准用法
+    "RUF001",  # 允许中文全角标点
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里大量 monkeypatch / 私有属性访问，属于正常用法
+"tests/*" = ["SLF001", "B011"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["app"]
+addopts = "-ra"
+filterwarnings = [
+    # 这条来自 starlette 对 httpx 的弃用提示，与本项目无关
+    "ignore::DeprecationWarning:starlette.*",
+]
