@@ -183,7 +183,10 @@ jobs:
           printf 'image=%s\n' "${REGISTRY}/${LOW}" >> "$GITHUB_OUTPUT"
 
       - name: Scan image for vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
+        # 注意标签带 v 前缀。曾经写成 0.28.0（没有 v），GitHub 解析不到这个
+        # ref，scan job 在「Set up job」阶段就失败 —— 而 build 是成功的，
+        # 所以镜像照样发布了，从 Releases 页面完全看不出问题。
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           # 用 build 步骤产出的 digest 而非 latest，避免扫到别的层的旧副本
           image-ref: ${{ steps.ref.outputs.image }}@${{ needs.build.outputs.digest }}
