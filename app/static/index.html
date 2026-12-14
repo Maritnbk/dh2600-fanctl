@@ -94,6 +94,10 @@
     text-transform: uppercase; color: var(--dim2);
     margin: 0 0 16px;
   }
+  /* 带右侧控件（时间窗按钮 / 未保存点）的标题需要横向排布 */
+  .card h2:has(.histwin), .card h2:has(.dirty-dot) {
+    display: flex; align-items: center;
+  }
 
   .grid { display: grid; gap: 14px; }
   .hero { grid-template-columns: 1fr 1fr; }
@@ -160,8 +164,24 @@
   .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .chart .line.cpu { stroke: var(--teal); }
   .chart .line.sys { stroke: var(--blue); }
+  .chart .axis {
+    fill: var(--dim2); font-size: 8px;
+    font-variant-numeric: tabular-nums;
+  }
   .legend { display: flex; gap: 16px; font-size: 11px; color: var(--dim2); margin-top: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .chart.hist { height: 120px; }
+  .legend .dimtxt { margin-left: auto; color: var(--dim2); font-variant-numeric: tabular-nums; }
+  .histwin { margin-left: auto; display: inline-flex; gap: 4px; }
+  .winbtn {
+    background: transparent; border: 1px solid transparent; color: var(--dim2);
+    border-radius: 8px; padding: 3px 9px; font: inherit; font-size: 11px;
+    cursor: pointer; transition: all .15s;
+  }
+  .winbtn:hover { color: var(--txt); }
+  .winbtn.on {
+    color: var(--txt); border-color: var(--line); background: var(--card-hi);
+  }
 
   /* ---------- 分段控件 ---------- */
   .seg {
@@ -261,6 +281,47 @@
     outline: none; border-color: rgba(91,157,255,.55);
     background: rgba(91,157,255,.07);
   }
+  table.curve input.bad {
+    border-color: rgba(255,107,107,.6);
+    background: rgba(255,107,107,.08);
+  }
+  /* 行内删除按钮：默认半透明，hover 才显眼，避免误点 */
+  table.curve td.del { width: 30px; text-align: center; }
+  table.curve td.del button {
+    width: 26px; height: 26px; padding: 0; border-radius: 8px;
+    background: transparent; border: 1px solid transparent;
+    color: var(--dim2); font: inherit; font-size: 15px; line-height: 1;
+    cursor: pointer; transition: color .15s, background .15s, border-color .15s;
+  }
+  table.curve td.del button:hover:not(:disabled) {
+    color: #ff8b8b; background: rgba(255,107,107,.1);
+    border-color: rgba(255,107,107,.3);
+  }
+  table.curve td.del button:disabled { opacity: .25; cursor: not-allowed; }
+  .curve-foot { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .curve-foot .add {
+    background: transparent; border: 1px dashed var(--line);
+    color: var(--dim); border-radius: 9px; padding: 6px 12px;
+    font: inherit; font-size: 12px; cursor: pointer; transition: all .15s;
+  }
+  .curve-foot .add:hover:not(:disabled) {
+    color: var(--txt); border-color: rgba(91,157,255,.5);
+    background: rgba(91,157,255,.06);
+  }
+  .curve-foot .add:disabled { opacity: .35; cursor: not-allowed; }
+  .curve-foot .cnt { font-size: 11px; color: var(--dim2); font-variant-numeric: tabular-nums; }
+
+  /* 校验 / 未保存提示 */
+  .curvemsg { font-size: 12px; margin-top: 12px; min-height: 18px; line-height: 1.5; }
+  .curvemsg.err { color: #ff8b8b; }
+  .curvemsg.ok { color: var(--teal); }
+  .dirty-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #ffcf87; margin-left: 8px; vertical-align: middle;
+    opacity: 0; transition: opacity .2s;
+  }
+  .dirty-dot.on { opacity: 1; }
+  button.btn[disabled] { opacity: .45; cursor: not-allowed; }
 
   /* ---------- 按钮 ---------- */
   .btnrow { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
@@ -287,6 +348,28 @@
     font-size: 12px; color: var(--dim2); margin-top: 4px;
   }
   .statusline b { color: var(--dim); font-weight: 550; font-variant-numeric: tabular-nums; }
+
+  /* ---------- 事件历史 ---------- */
+  .events {
+    max-height: 240px; overflow-y: auto; margin-top: 6px;
+    font-size: 12px; line-height: 1.7;
+    font-variant-numeric: tabular-nums;
+  }
+  .events .empty { color: var(--dim2); }
+  .events .ev {
+    display: flex; gap: 10px; padding: 3px 0;
+    border-bottom: 1px solid rgba(255,255,255,.04);
+  }
+  .events .ev:last-child { border-bottom: none; }
+  .events .ts { color: var(--dim2); flex: none; }
+  .events .lvl {
+    flex: none; width: 34px; text-align: center; border-radius: 5px;
+    font-size: 10px; line-height: 17px; height: 17px; margin-top: 3px;
+  }
+  .events .lvl.info  { background: rgba(255,255,255,.07); color: var(--dim); }
+  .events .lvl.warn  { background: rgba(255,181,69,.14); color: #ffcf87; }
+  .events .lvl.error { background: rgba(255,95,109,.14); color: #ffa3aa; }
+  .events .txt { color: var(--dim); word-break: break-word; }
 
   /* ---------- 横幅 ---------- */
   .banner {
@@ -382,6 +465,24 @@
   </div>
 </div>
 
+<!-- 历史趋势（服务端 1 小时环形缓冲） -->
+<div class="card" style="margin-bottom:14px">
+  <h2>历史趋势
+    <span class="histwin">
+      <button class="winbtn on" data-win="15">15 分</button>
+      <button class="winbtn" data-win="60">1 时</button>
+    </span>
+  </h2>
+  <div class="chartwrap">
+    <svg class="chart hist" id="hist" viewBox="0 0 400 120" preserveAspectRatio="none"></svg>
+    <div class="legend">
+      <span><span class="swatch cpu"></span>CPU 温度</span>
+      <span><span class="swatch sys"></span>存储温度</span>
+      <span class="dimtxt" id="hist-meta"></span>
+    </div>
+  </div>
+</div>
+
 <!-- 模式 -->
 <div class="card" style="margin-bottom:14px">
   <h2>运行模式</h2>
@@ -429,27 +530,38 @@
     </div>
     <input type="range" id="sl-sys" min="1" max="255" value="90">
   </div>
-  <div class="hint">拖动即生效并自动切到手动模式。PWM 范围 1–255。</div>
+  <div class="hint" id="manual-hint">拖动即生效并自动切到手动模式。PWM 范围 40/30–255（下限为防停转保护，低于下限会被抬升）。</div>
 </div>
 
 <!-- 曲线 -->
 <div class="card" style="margin-bottom:14px">
-  <h2>温度曲线</h2>
+  <h2>温度曲线<span class="dirty-dot" id="curve-dirty" title="有未保存的修改"></span></h2>
   <div class="curves">
     <div>
       <div class="curve-head"><span class="swatch cpu"></span>CPU 温度 → CPU 风扇</div>
       <table class="curve" id="cur-cpu"></table>
+      <div class="curve-foot">
+        <button class="add" id="add-cpu">+ 添加断点</button>
+        <span class="cnt" id="cnt-cpu"></span>
+      </div>
     </div>
     <div>
       <div class="curve-head"><span class="swatch sys"></span>存储侧温度 → 系统风扇</div>
       <table class="curve" id="cur-sys"></table>
+      <div class="curve-foot">
+        <button class="add" id="add-sys">+ 添加断点</button>
+        <span class="cnt" id="cnt-sys"></span>
+      </div>
     </div>
   </div>
+  <div class="curvemsg" id="curve-msg"></div>
   <div class="btnrow">
     <button class="btn" id="btn-load-ugos">载入 UGOS 曲线</button>
+    <button class="btn" id="btn-revert-curve">放弃修改</button>
     <button class="btn primary" id="btn-save-curve">保存曲线</button>
   </div>
-  <div class="hint">断点按温度升序，相邻两点之间线性插值；下限由服务端钳制以防停转。</div>
+  <div class="hint">断点按温度升序，相邻两点之间线性插值；下限由服务端钳制以防停转。
+    至少 2 个断点，温度不能重复。</div>
 </div>
 
 <!-- 状态 -->
@@ -461,17 +573,45 @@
     <span>写入间隔 <b id="s-interval">—</b> s</span>
     <span>运行时长 <b id="s-uptime">—</b></span>
   </div>
+  <div class="statusline">
+    <span>IO 连续失败 <b id="s-ioerr">0</b></span>
+    <span>连续停转 <b id="s-stall">0</b></span>
+    <span>配置 <b id="s-persist">—</b></span>
+  </div>
   <div class="statusline" id="s-error" style="color:#ffa3aa;margin-top:8px"></div>
   <div class="btnrow">
     <button class="btn danger" id="btn-handback">停止控制，交还 UGOS</button>
   </div>
 </div>
 
+<!-- 事件历史 -->
+<div class="card">
+  <h2>事件历史 <span class="hint" style="font-weight:400">最近 50 条</span></h2>
+  <div id="events" class="events"></div>
+</div>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const state = { snap: null, hist: { cpu: [], sys: [] }, editing: false };
+const state = {
+  snap: null,
+  hist: { cpu: [], sys: [] },
+  // 曲线编辑态的本地副本。与 snap.settings 分开，才能区分「用户改过」和「服务端值」，
+  // 也才能支持「放弃修改」。editing 表示正在拖滑块/输入（抑制服务端回写覆盖）。
+  curves: { cpu: [], sys: [] },
+  dirty: false,
+  editing: false,
+  // 服务端返回的保存错误。必须单独存：updateCurveChrome() 在 finally 里跑，
+  // 若无条件重写提示区，就会把这条错误立刻覆盖成「有未保存的修改」，
+  // 用户永远看不到真正的原因。
+  curveError: '',
+  // 服务端历史（1 小时环形缓冲，服务端已降采样）
+  histData: null,
+  histWindow: 15,
+};
 
-// 仪表盘量程（用于把 RPM 映射成弧长）
+// 仪表盘量程（用于把 RPM 映射成弧长）。
+// 这两个是「出厂估计值」，不同硬盘/风扇组合实测会有出入；
+// setGauge 会在读数超出量程时自动放大，避免指针长期顶死满格。
 const SCALE = { cpu: 4600, sys: 2100 };
 const CIRC = 2 * Math.PI * 52;
 
@@ -491,12 +631,40 @@ async function api(path, opts = {}) {
     if (t) { localStorage.setItem('fanctl_token', t.trim()); return api(path, opts); }
     throw new Error('unauthorized');
   }
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    // FastAPI 的错误体是 {"detail": ...}。曲线校验失败时 detail 就是给人看的中文，
+    // 直接抛原始 JSON 会把 `{"detail":"CPU 曲线：至少需要 2 个断点…"}` 显示到界面上。
+    const raw = await res.text();
+    let msg = raw;
+    try {
+      const j = JSON.parse(raw);
+      if (j && typeof j.detail === 'string') msg = j.detail;
+    } catch (e) { /* 非 JSON 就原样用 */ }
+    throw new Error(msg);
+  }
   return res.json();
 }
 
 /* ---------------- 渲染 ---------------- */
 function setDot(el, cls) { if (el) el.className = 'dot ' + cls; }
+
+// 横幅文案包含后端返回的错误信息（可能夹带文件系统错误文本），
+// 走 innerHTML 前必须转义，避免把任意内容当 HTML 执行。
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}
+
+// 自适应量程：实测读数超过出厂估计值时，把该路量程放大到「已见最大值」
+// 再留 10% 余量。否则换了高转速风扇后指针长期顶在 100%，看不出变化。
+const SCALE_SEEN = { cpu: 0, sys: 0 };
+
+function gaugeScale(key) {
+  const base = SCALE[key];
+  const seen = SCALE_SEEN[key];
+  return seen > base ? seen * 1.1 : base;
+}
 
 function setGauge(el, rpm, scale) {
   if (!el) return;
@@ -517,10 +685,12 @@ function render(s) {
 
   // 仪表
   const rc = s.rpm.cpu, rs = s.rpm.sys;
+  if (rc) SCALE_SEEN.cpu = Math.max(SCALE_SEEN.cpu, rc);
+  if (rs) SCALE_SEEN.sys = Math.max(SCALE_SEEN.sys, rs);
   $('rpm-cpu').textContent = rc ?? '—';
   $('rpm-sys').textContent = rs ?? '—';
-  setGauge($('g-cpu'), rc, SCALE.cpu);
-  setGauge($('g-sys'), rs, SCALE.sys);
+  setGauge($('g-cpu'), rc, gaugeScale('cpu'));
+  setGauge($('g-sys'), rs, gaugeScale('sys'));
   $('tgt-cpu').textContent = s.target.cpu ?? '—';
   $('tgt-sys').textContent = s.target.sys ?? '—';
 
@@ -528,6 +698,7 @@ function render(s) {
   const t = s.temps || {};
   const tiles = [
     ['CPU', t.cpu, 70, 85],
+    ['硬盘', t.hdd, 45, 55],
     ['NVMe', t.nvme, 55, 70],
     ['机箱', t.chipset, 45, 55],
     ['存储侧', t.sys_max, 50, 60],
@@ -548,10 +719,21 @@ function render(s) {
     $('sl-cpu').value = s.settings.manual_cpu;
     $('sl-sys').value = s.settings.manual_sys;
   }
+  // 下限由后端决定（防停转保护），滑块最小值必须跟着走，
+  // 否则用户能拖到一个后端会拒绝/抬升的值，看起来像失灵。
+  $('sl-cpu').min = s.settings.cpu_pwm_floor;
+  $('sl-sys').min = s.settings.pwm_floor;
+  const hint = $('manual-hint');
+  if (hint) {
+    hint.textContent = `拖动即生效并自动切到手动模式。PWM 范围 `
+      + `${s.settings.cpu_pwm_floor}/${s.settings.pwm_floor}–255`
+      + `（下限为防停转保护，低于下限会被抬升）。`;
+  }
   syncSliderLabels();
 
   // 曲线
-  if (!state.editing) renderCurves(s.settings.cpu_curve, s.settings.sys_curve);
+  // 有未保存的编辑时不要用服务端值覆盖用户正在改的内容。
+  if (!state.editing && !state.dirty) renderCurves(s.settings.cpu_curve, s.settings.sys_curve);
 
   // 预设文案
   if (s.presets) {
@@ -563,10 +745,11 @@ function render(s) {
 
   // 状态
   const ctlOk = s.status === 'running';
-  setDot($('d-ctl'), ctlOk ? 'ok' : (s.status === 'error' ? 'bad' : 'warn'));
+  const bad = ['error', 'fault', 'failed'].includes(s.status);
+  setDot($('d-ctl'), ctlOk ? 'ok' : (bad ? 'bad' : 'warn'));
   $('s-ctl').textContent = ({
     running: '控制中', suspended: '已挂起', stopped: '已停手',
-    error: '接口异常', starting: '启动中',
+    error: '接口异常', starting: '启动中', fault: '故障停手', failed: '已停止控制',
   })[s.status] || s.status;
 
   setDot($('d-trip'), s.trip ? 'bad' : 'ok');
@@ -579,15 +762,47 @@ function render(s) {
   $('s-uptime').textContent = fmtUptime(s.uptime);
   $('s-error').textContent = s.last_error ? ('错误：' + s.last_error) : '';
 
+  $('s-ioerr').textContent = s.io_errors || 0;
+  $('s-stall').textContent = s.stall_count || 0;
+  const p = s.persist || {};
+  $('s-persist').textContent = p.enabled
+    ? (p.dirty ? '待写入' : '已持久化')
+    : '仅内存（重启丢失）';
+  $('s-persist').style.color = p.enabled ? '' : '#ffcf87';
+
+  // 事件历史
+  const evBox = $('events');
+  const evs = s.events || [];
+  if (!evs.length) {
+    evBox.innerHTML = '<div class="empty">暂无事件</div>';
+  } else {
+    evBox.innerHTML = evs.map((e) => {
+      const d = new Date(e.ts * 1000);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      const lvl = ['info', 'warn', 'error'].includes(e.level) ? e.level : 'info';
+      return `<div class="ev"><span class="ts">${hh}:${mm}:${ss}</span>`
+        + `<span class="lvl ${lvl}">${lvl === 'error' ? '错误' : lvl === 'warn' ? '警告' : '信息'}</span>`
+        + `<span class="txt">${esc(e.text)}</span></div>`;
+    }).join('');
+  }
+
   // 横幅
   const banner = $('banner');
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
   if (s.status === 'error') {
     banner.className = 'banner bad show';
-    banner.innerHTML = ICON + '<span>无法访问 /proc/it86/fan：' + (s.last_error || '未知错误') + '</span>';
+    banner.innerHTML = ICON + '<span>无法访问 /proc/it86/fan：' + esc(s.last_error || '未知错误') + '</span>';
+  } else if (s.status === 'failed') {
+    banner.className = 'banner bad show';
+    banner.innerHTML = ICON + '<span>' + esc(s.message || '已停止自动控制') + '</span>';
+  } else if (s.status === 'fault') {
+    banner.className = 'banner bad show';
+    banner.innerHTML = ICON + '<span>' + esc(s.message || '控制已停手') + '</span>';
   } else if (s.message) {
     banner.className = 'banner warn show';
-    banner.innerHTML = ICON + '<span>' + s.message + '</span>';
+    banner.innerHTML = ICON + '<span>' + esc(s.message) + '</span>';
   } else if (s.mode === 'off') {
     banner.className = 'banner warn show';
     banner.innerHTML = ICON + '<span>已停手，UGOS hwmonitor 正在接管风扇。</span>';
@@ -595,13 +810,42 @@ function render(s) {
     banner.className = 'banner';
   }
 
-  // 历史
+  // 历史：不再由前端攒数组。
+  // 后端 /api/history 保留了 1 小时的环形缓冲，刷新页面也能看到趋势；
+  // 这里只在实时流里推入增量点，周期性（HIST_REFRESH_MS）再从服务端拉一次
+  // 已降采样的全量数据，把本地增量替换掉 —— 否则页面开一天，本地数组会无限涨。
   if (rc != null) state.hist.cpu.push(rc);
   if (rs != null) state.hist.sys.push(rs);
   for (const k of ['cpu', 'sys']) {
     if (state.hist[k].length > 80) state.hist[k].shift();
   }
   drawSpark();
+  maybeRefreshHistory();
+}
+
+/* ---------------- 历史（服务端环形缓冲） ---------------- */
+const HIST_REFRESH_MS = 30000;
+let histTimer = null;
+let histBusy = false;
+
+async function refreshHistory() {
+  if (histBusy) return;
+  histBusy = true;
+  try {
+    const h = await api('/api/history?minutes=' + state.histWindow + '&points=240');
+    state.histData = h;
+    drawHistory();
+  } catch (e) {
+    // 历史拿不到不该影响主界面：静默保留上一次的数据
+  } finally {
+    histBusy = false;
+  }
+}
+
+function maybeRefreshHistory() {
+  if (histTimer) return;
+  histTimer = setInterval(refreshHistory, HIST_REFRESH_MS);
+  refreshHistory();
 }
 
 function fmtUptime(sec) {
@@ -657,33 +901,270 @@ function drawSpark() {
   svg.innerHTML = out;
 }
 
-function renderCurves(cpu, sys) {
-  for (const [id, pts] of [['cur-cpu', cpu], ['cur-sys', sys]]) {
-    const tb = $(id);
-    if (!tb) continue;
-    tb.innerHTML = pts.map(([t, p], i) => `
-      <tr>
-        <td><input type="number" data-c="${id}" data-i="${i}" data-f="t" value="${t}" step="1"></td>
-        <td class="arrow">°C →</td>
-        <td><input type="number" data-c="${id}" data-i="${i}" data-f="p" value="${p}" min="1" max="255" step="1"></td>
-      </tr>`).join('');
-    tb.querySelectorAll('input').forEach((inp) => {
-      inp.addEventListener('input', () => { state.editing = true; });
-    });
+/* ---------------- 历史图表 ---------------- */
+// 量程自适应：温度图按实际观测到的范围取整到 10°C 一档，
+// 而不是写死 0–100。空闲时 35–45°C 的曲线在 0–100 的量程里几乎是一条直线。
+function niceRange(min, max) {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return [20, 80];
+  let lo = Math.floor((min - 2) / 10) * 10;
+  let hi = Math.ceil((max + 2) / 10) * 10;
+  if (hi - lo < 20) { const mid = (hi + lo) / 2; lo = mid - 10; hi = mid + 10; }
+  return [lo, hi];
+}
+
+function drawHistory() {
+  const svg = $('hist');
+  if (!svg) return;
+  const data = state.histData;
+  const meta = $('hist-meta');
+  if (!data || !data.points || data.points.length < 2) {
+    svg.innerHTML = '';
+    if (meta) meta.textContent = data ? '采样中…' : '';
+    return;
+  }
+
+  const W = 400, H = 120, padT = 10, padB = 18, padL = 2, padR = 2;
+  const pts = data.points;
+  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts;
+  const span = Math.max(t1 - t0, 1);
+
+  // 温度量程自适应（用峰值，尖峰不能被裁掉）
+  const temps = [];
+  for (const p of pts) {
+    for (const k of ['cpu_t', 'sys_t', 'cpu_t_peak', 'sys_t_peak']) {
+      if (p[k] != null) temps.push(p[k]);
+    }
+  }
+  const [lo, hi] = niceRange(Math.min(...temps), Math.max(...temps));
+  const yOf = (v) => H - padB - ((v - lo) / (hi - lo)) * (H - padT - padB);
+  const xOf = (ts) => padL + ((ts - t0) / span) * (W - padL - padR);
+
+  const line = (key, filter) => {
+    const arr = pts.filter(filter).map((p) => [xOf(p.ts), yOf(p[key])]);
+    if (arr.length < 2) return '';
+    return arr.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  };
+
+  let out = `<defs>
+      <linearGradient id="ghc" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#35d6a4" stop-opacity=".22"/>
+        <stop offset="100%" stop-color="#35d6a4" stop-opacity="0"/>
+      </linearGradient>
+    </defs>`;
+
+  // 网格线 + 温度刻度
+  for (const frac of [0, 0.5, 1]) {
+    const y = padT + (H - padT - padB) * frac;
+    const v = Math.round(hi - (hi - lo) * frac);
+    out += `<line class="grid-line" x1="0" y1="${y.toFixed(1)}" x2="${W}" y2="${y.toFixed(1)}"/>`;
+    out += `<text class="axis" x="2" y="${(y - 2).toFixed(1)}">${v}°</text>`;
+  }
+
+  const cpuLine = line('cpu_t', (p) => p.cpu_t != null);
+  const sysLine = line('sys_t', (p) => p.sys_t != null);
+
+  // CPU 曲线下方填充（用峰值做上沿，避免尖峰被均值抹掉后看不出）
+  const cpuPts = pts.filter((p) => p.cpu_t_peak != null);
+  if (cpuPts.length >= 2) {
+    const area = cpuPts.map((p, i) =>
+      `${i ? 'L' : 'M'}${xOf(p.ts).toFixed(1)},${yOf(p.cpu_t_peak).toFixed(1)}`).join(' ');
+    out += `<path d="${area} L${xOf(cpuPts[cpuPts.length - 1].ts).toFixed(1)},${H - padB} `
+      + `L${xOf(cpuPts[0].ts).toFixed(1)},${H - padB} Z" fill="url(#ghc)"/>`;
+  }
+  if (sysLine) out += `<path class="line sys" d="${sysLine}"/>`;
+  if (cpuLine) out += `<path class="line cpu" d="${cpuLine}"/>`;
+
+  // 时间刻度（首尾 + 中间）
+  const fmt = (ts) => {
+    const d = new Date(ts * 1000);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  out += `<text class="axis" x="${padL}" y="${H - 4}">${fmt(t0)}</text>`;
+  out += `<text class="axis" x="${W / 2}" y="${H - 4}" text-anchor="middle">${fmt((t0 + t1) / 2)}</text>`;
+  out += `<text class="axis" x="${W - padR}" y="${H - 4}" text-anchor="end">${fmt(t1)}</text>`;
+
+  svg.innerHTML = out;
+
+  if (meta) {
+    const n = data.total;
+    meta.textContent = `${n} 个采样`
+      + (data.downsampled ? `（聚合为 ${data.buckets} 点）` : '')
+      + ` · ${lo}–${hi}°C`;
   }
 }
 
-function readCurve(id) {
-  const pts = [];
-  const tb = $(id);
-  if (!tb) return pts;
-  tb.querySelectorAll('input[data-f="t"]').forEach((tEl) => {
-    const i = tEl.dataset.i;
-    const pEl = tb.querySelector(`input[data-f="p"][data-i="${i}"]`);
-    const t = parseFloat(tEl.value), p = parseInt(pEl.value, 10);
-    if (!Number.isNaN(t) && !Number.isNaN(p)) pts.push([t, p]);
+document.querySelectorAll('.winbtn').forEach((b) => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.winbtn').forEach((x) => x.classList.toggle('on', x === b));
+    state.histWindow = +b.dataset.win;
+    refreshHistory();
   });
-  return pts.sort((a, b) => a[0] - b[0]);
+});
+
+/* ---------------- 曲线编辑器 ---------------- */
+// 校验规则与后端 app/curve.py:validate_points 保持一致：
+// 至少 2 点、温度严格递增（不许重复）、温度 -20~120、PWM 1~255、最多 16 点。
+// 前端先挡一道是为了即时反馈；后端那道才是权威（绕过前端直接打 API 也拦得住）。
+const CURVE_MIN_POINTS = 2;
+const CURVE_MAX_POINTS = 16;
+const CURVE_TEMP_MIN = -20;
+const CURVE_TEMP_MAX = 120;
+
+function curveState() {
+  return state.curves;
+}
+
+function renderCurves(cpu, sys) {
+  // 首次渲染（或服务端有更新时）把数据灌进本地编辑态
+  state.curves.cpu = (cpu || []).map(([t, p]) => ({ t, p }));
+  state.curves.sys = (sys || []).map(([t, p]) => ({ t, p }));
+  paintCurve('cur-cpu');
+  paintCurve('cur-sys');
+  updateCurveChrome();
+}
+
+function paintCurve(id) {
+  const key = id === 'cur-cpu' ? 'cpu' : 'sys';
+  const tb = $(id);
+  if (!tb) return;
+  const pts = curveState()[key];
+  // NaN 要渲染成空串：直接写 value="NaN" 会让用户看到「NaN」这个字，
+  // 而且 number 输入框对它是非法值，后续 parseFloat 又是 NaN，越陷越深。
+  const show = (v) => (Number.isFinite(v) ? v : '');
+  tb.innerHTML = pts.map((pt, i) => `
+    <tr>
+      <td><input type="number" data-c="${id}" data-i="${i}" data-f="t"
+                 value="${show(pt.t)}" step="1" min="${CURVE_TEMP_MIN}" max="${CURVE_TEMP_MAX}"></td>
+      <td class="arrow">°C →</td>
+      <td><input type="number" data-c="${id}" data-i="${i}" data-f="p"
+                 value="${show(pt.p)}" min="1" max="255" step="1"></td>
+      <td class="del"><button type="button" data-del="${id}" data-i="${i}"
+          title="删除这个断点" ${pts.length <= CURVE_MIN_POINTS ? 'disabled' : ''}>×</button></td>
+    </tr>`).join('');
+
+  tb.querySelectorAll('input').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const key2 = inp.dataset.c === 'cur-cpu' ? 'cpu' : 'sys';
+      const i = +inp.dataset.i;
+      const f = inp.dataset.f;
+      const raw = inp.value.trim();
+      const v = raw === '' ? NaN : parseFloat(raw);
+      curveState()[key2][i][f] = v;
+      markDirty();
+      validateCurveUI(key2);
+      updateCurveChrome();
+    });
+  });
+  tb.querySelectorAll('button[data-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const key2 = b.dataset.del === 'cur-cpu' ? 'cpu' : 'sys';
+      const i = +b.dataset.i;
+      if (curveState()[key2].length <= CURVE_MIN_POINTS) return;
+      curveState()[key2].splice(i, 1);
+      markDirty();
+      paintCurve(b.dataset.del);
+      validateCurveUI(key2);
+      updateCurveChrome();
+    });
+  });
+}
+
+/** 按当前断点做一次纯前端校验，返回 {ok, msg} 与出错的行号集合。 */
+function checkCurve(key) {
+  const pts = curveState()[key];
+  const badRows = new Set();
+  if (pts.length < CURVE_MIN_POINTS) {
+    return { ok: false, badRows, msg: `至少需要 ${CURVE_MIN_POINTS} 个断点（当前 ${pts.length} 个）` };
+  }
+  if (pts.length > CURVE_MAX_POINTS) {
+    return { ok: false, badRows, msg: `最多 ${CURVE_MAX_POINTS} 个断点（当前 ${pts.length} 个）` };
+  }
+  for (let i = 0; i < pts.length; i++) {
+    const { t, p } = pts[i];
+    if (!Number.isFinite(t)) { badRows.add(i); return { ok: false, badRows, msg: `第 ${i + 1} 个断点：温度没填或不是数字` }; }
+    if (!Number.isFinite(p)) { badRows.add(i); return { ok: false, badRows, msg: `第 ${i + 1} 个断点：PWM 没填或不是数字` }; }
+    if (t < CURVE_TEMP_MIN || t > CURVE_TEMP_MAX) {
+      badRows.add(i);
+      return { ok: false, badRows, msg: `第 ${i + 1} 个断点：温度 ${t}°C 超出 ${CURVE_TEMP_MIN}–${CURVE_TEMP_MAX}°C` };
+    }
+    if (p < 1 || p > 255) {
+      badRows.add(i);
+      return { ok: false, badRows, msg: `第 ${i + 1} 个断点：PWM ${p} 超出 1–255` };
+    }
+  }
+  // 温度必须严格递增：排序后仍有相邻相等 → 重复
+  const sorted = pts.map((pt, i) => ({ ...pt, i })).sort((a, b) => a.t - b.t);
+  for (let k = 1; k < sorted.length; k++) {
+    if (sorted[k].t === sorted[k - 1].t) {
+      badRows.add(sorted[k].i);
+      badRows.add(sorted[k - 1].i);
+      return { ok: false, badRows, msg: `温度 ${sorted[k].t}°C 有重复断点，请合并或改一个` };
+    }
+  }
+  return { ok: true, badRows, msg: '' };
+}
+
+function validateCurveUI(key) {
+  const id = key === 'cpu' ? 'cur-cpu' : 'cur-sys';
+  const res = checkCurve(key);
+  const tb = $(id);
+  if (tb) {
+    tb.querySelectorAll('input').forEach((inp) => {
+      inp.classList.toggle('bad', res.badRows.has(+inp.dataset.i));
+    });
+  }
+  return res;
+}
+
+/** 更新按钮可用状态、断点数、未保存标记与提示文案。 */
+function updateCurveChrome() {
+  const cpuRes = checkCurve('cpu');
+  const sysRes = checkCurve('sys');
+  const ok = cpuRes.ok && sysRes.ok;
+
+  for (const [id, key] of [['cnt-cpu', 'cpu'], ['cnt-sys', 'sys']]) {
+    const el = $(id);
+    if (el) {
+      const n = curveState()[key].length;
+      el.textContent = `${n} 个断点`;
+      el.style.color = n > CURVE_MAX_POINTS ? '#ff8b8b' : '';
+    }
+  }
+  for (const [id, key] of [['add-cpu', 'cpu'], ['add-sys', 'sys']]) {
+    const b = $(id);
+    if (b) b.disabled = curveState()[key].length >= CURVE_MAX_POINTS;
+  }
+
+  const saveBtn = $('btn-save-curve');
+  if (saveBtn) saveBtn.disabled = !ok || !state.dirty;
+  const revertBtn = $('btn-revert-curve');
+  if (revertBtn) revertBtn.disabled = !state.dirty;
+
+  const dot = $('curve-dirty');
+  if (dot) dot.classList.toggle('on', state.dirty);
+
+  const msg = $('curve-msg');
+  if (msg) {
+    // 优先级：本地校验错误 > 服务端错误 > 未保存提示 > 空
+    if (!cpuRes.ok) { msg.className = 'curvemsg err'; msg.textContent = 'CPU 曲线：' + cpuRes.msg; }
+    else if (!sysRes.ok) { msg.className = 'curvemsg err'; msg.textContent = '系统风扇曲线：' + sysRes.msg; }
+    else if (state.curveError) { msg.className = 'curvemsg err'; msg.textContent = state.curveError; }
+    else if (state.dirty) { msg.className = 'curvemsg'; msg.textContent = '有未保存的修改。'; }
+    else { msg.className = 'curvemsg'; msg.textContent = ''; }
+  }
+}
+
+function markDirty() {
+  state.dirty = true;
+  state.editing = true;
+  state.curveError = '';  // 用户一改动，上一条服务端错误就过时了
+}
+
+/** 把编辑态转成 API 需要的 [[t,p],...]，按温度升序。 */
+function readCurve(key) {
+  return curveState()[key]
+    .map(({ t, p }) => [Number(t), Number(p)])
+    .sort((a, b) => a[0] - b[0]);
 }
 
 /* ---------------- 交互 ---------------- */
@@ -737,22 +1218,88 @@ document.querySelectorAll('[data-preset]').forEach((b) => {
 
 $('btn-load-ugos').addEventListener('click', async () => {
   try {
+    // 载入是「服务端直接改配置」，本地未保存的编辑必须一起丢掉，
+    // 否则界面会显示用户改过的旧值，而实际生效的是 UGOS 曲线。
+    state.dirty = false;
     state.editing = false;
+    state.curveError = '';
     render(await api('/api/ugos-curve', { method: 'POST' }));
   } catch (e) { alert('载入失败：' + e.message); }
 });
 
 $('btn-save-curve').addEventListener('click', async () => {
-  const s = await api('/api/settings', {
-    method: 'POST',
-    body: JSON.stringify({
-      cpu_curve: readCurve('cur-cpu'),
-      sys_curve: readCurve('cur-sys'),
-    }),
-  });
-  state.editing = false;
-  render(s);
+  // 前端先挡一道，避免明知非法还发请求；后端仍会再校验（权威）。
+  const cpuRes = validateCurveUI('cpu');
+  const sysRes = validateCurveUI('sys');
+  if (!cpuRes.ok || !sysRes.ok) {
+    updateCurveChrome();
+    return;
+  }
+  const btn = $('btn-save-curve');
+  btn.disabled = true;
+  try {
+    const s = await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        cpu_curve: readCurve('cpu'),
+        sys_curve: readCurve('sys'),
+      }),
+    });
+    state.dirty = false;
+    state.editing = false;
+    state.curveError = '';
+    render(s);
+    const msg = $('curve-msg');
+    if (msg) { msg.className = 'curvemsg ok'; msg.textContent = '已保存。'; }
+  } catch (e) {
+    // 后端 400 的 detail 直接显示出来，别只弹一句「保存失败」
+    state.curveError = e.message || '保存失败';
+  } finally {
+    updateCurveChrome();
+  }
 });
+
+$('btn-revert-curve').addEventListener('click', () => {
+  state.dirty = false;
+  state.editing = false;
+  state.curveError = '';
+  if (state.snap) renderCurves(state.snap.settings.cpu_curve, state.snap.settings.sys_curve);
+  const msg = $('curve-msg');
+  if (msg) { msg.className = 'curvemsg'; msg.textContent = ''; }
+});
+
+// 添加断点：插在最大间隔处，温度取中点、PWM 取线性插值，
+// 这样新点默认就在曲线上，不会因为「加了个 0/0」把曲线拽下去。
+for (const key of ['cpu', 'sys']) {
+  const id = key === 'cpu' ? 'add-cpu' : 'add-sys';
+  $(id).addEventListener('click', () => {
+    const pts = curveState()[key];
+    if (pts.length >= CURVE_MAX_POINTS) return;
+    const sorted = [...pts].sort((a, b) => a.t - b.t);
+    let bestGap = -1, bestIdx = 0;
+    for (let i = 1; i < sorted.length; i++) {
+      const gap = sorted[i].t - sorted[i - 1].t;
+      if (gap > bestGap) { bestGap = gap; bestIdx = i; }
+    }
+    let nt, np;
+    if (bestGap >= 2) {
+      const a = sorted[bestIdx - 1], b = sorted[bestIdx];
+      nt = Math.round((a.t + b.t) / 2);
+      np = Math.round(a.p + (b.p - a.p) * ((nt - a.t) / (b.t - a.t)));
+    } else {
+      // 温度挤在一起（间隔 <2°C）时往两端外推
+      const last = sorted[sorted.length - 1];
+      nt = Math.min(CURVE_TEMP_MAX, Math.round(last.t) + 5);
+      np = last.p;
+      if (nt === last.t) return;
+    }
+    pts.push({ t: nt, p: np });
+    markDirty();
+    paintCurve(key === 'cpu' ? 'cur-cpu' : 'cur-sys');
+    validateCurveUI(key);
+    updateCurveChrome();
+  });
+}
 
 $('btn-handback').addEventListener('click', async () => {
   render(await api('/api/handback', { method: 'POST' }));
